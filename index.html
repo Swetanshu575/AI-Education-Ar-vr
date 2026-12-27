@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Clinical Triage Copilot (MedGemma Workflow)</title>
+  <title>Clinical Triage Demo</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
   <style>
@@ -23,9 +23,9 @@
         <div>
           <h1 class="text-2xl md:text-3xl font-bold text-sky-300 flex items-center gap-3">
             <i class="fa-solid fa-stethoscope"></i>
-            Clinical Triage Copilot
+            Clinical Triage Demo
           </h1>
-          <p class="text-slate-300 mt-1">LLM + Protocol Engine + Structured Safety Workflow (MedGemma-style architecture).</p>
+          <p class="text-slate-300 mt-1">A rule-based interview that asks triage questions, watches for red flags and builds a structured summary.</p>
         </div>
         <div class="text-xs md:text-sm text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 max-w-xl">
           <b>Medical Safety Notice:</b> Educational prototype only. Not a diagnosis system. Always escalate emergencies (severe bleeding, chest pain, breathing distress, fainting, suicidal ideation) to licensed clinicians/ER.
@@ -44,19 +44,8 @@
           <option value="fever_cough">Fever + cough</option>
         </select>
 
-        <div class="grid grid-cols-2 gap-3 text-sm">
-          <div class="p-3 rounded-xl bg-slate-900 border border-slate-700">
-            <div class="text-slate-400 mb-1">Medical Reasoner</div>
-            <div class="font-semibold text-emerald-300">MedGemma</div>
-          </div>
-          <div class="p-3 rounded-xl bg-slate-900 border border-slate-700">
-            <div class="text-slate-400 mb-1">Conversation LLM</div>
-            <div class="font-semibold text-cyan-300">Llama/Mistral</div>
-          </div>
-          <div class="p-3 rounded-xl bg-slate-900 border border-slate-700 col-span-2">
-            <div class="text-slate-400 mb-1">Grounding + Safety</div>
-            <div class="font-semibold text-fuchsia-300">Protocol JSON + RAG Guideline Hooks + Rule Scoring</div>
-          </div>
+        <div class="p-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-300">
+          Runs entirely in your browser with fixed questions and scoring rules. No AI model is used and no answer is sent anywhere.
         </div>
 
         <button id="startBtn" class="w-full bg-sky-600 hover:bg-sky-500 rounded-lg font-semibold py-2.5">Start Triage Interview</button>
@@ -239,11 +228,20 @@ function chooseNextQuestion() {
   return remaining[0];
 }
 
+function escapeHtml(text) {
+  const box = document.createElement('div');
+  box.textContent = text;
+  return box.innerHTML;
+}
+
+// Whole words only, so "maybe" is not read as "y" and "unsure" is not read as "n".
+// A negative wins over a positive, as in "no, not positive".
 function parseAnswer(text) {
-  const raw = text.trim().toLowerCase();
-  if (!raw) return "unsure";
-  if (["yes", "y", "yeah", "true", "positive"].some(k => raw.includes(k))) return "yes";
-  if (["no", "n", "none", "negative", "not"].some(k => raw.includes(k))) return "no";
+  const words = text.toLowerCase().match(/[a-z']+/g) || [];
+  const has = (...options) => options.some(option => words.includes(option));
+  if (has("unsure", "maybe", "unknown")) return "unsure";
+  if (has("no", "n", "none", "negative", "not", "nope", "never", "don't", "didn't", "haven't")) return "no";
+  if (has("yes", "y", "yeah", "yep", "true", "positive")) return "yes";
   return "unsure";
 }
 
@@ -310,7 +308,8 @@ function handleAnswer(text) {
   pushUser(text);
   applyScoring(qid, normalized, text);
 
-  if (state.emergency_flags.length >= 2) {
+  // One red flag is enough. Asking more questions would only delay care.
+  if (state.emergency_flags.length >= 1) {
     state.complete = true;
     finalizeAssessment(true);
   } else {
@@ -327,8 +326,8 @@ function finalizeAssessment(emergency = false) {
 
   const top = ranked.slice(0, 3).map(r => r.condition.replaceAll('_', ' ')).join(', ');
   state.initial_advice = emergency
-    ? "Potential red flags detected. Do NOT wait for home management. Seek urgent in-person evaluation now."
-    : "Non-emergent pattern so far, but clinical confirmation is required. Arrange outpatient evaluation with recommended tests.";
+    ? "Potential red flags detected. Do not wait. Contact your local emergency number or go to an emergency department now."
+    : "No red flags were recorded. This does not rule out something serious, so see a clinician to be examined.";
 
   state.when_to_escalate_to_doctor = state.emergency_flags.length
     ? `Escalate immediately due to: ${state.emergency_flags.join(', ')}.`
@@ -387,7 +386,7 @@ function pushAI(html) {
 function pushUser(text) {
   const row = document.createElement('div');
   row.className = 'chat-bubble-user rounded-xl p-3 text-sm';
-  row.innerHTML = `<div class="text-emerald-300 text-xs mb-1"><i class="fa-solid fa-user"></i> Patient</div>${text}`;
+  row.innerHTML = `<div class="text-emerald-300 text-xs mb-1"><i class="fa-solid fa-user"></i> Patient</div>${escapeHtml(text)}`;
   el.chat.appendChild(row);
   el.chat.scrollTop = el.chat.scrollHeight;
 }
